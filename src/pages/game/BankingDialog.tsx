@@ -1,10 +1,11 @@
 import { Dialog } from '../../components/Dialog';
+import { cx } from '../../components/ui/class-names';
 import { BankingConfirmStep } from './BankingConfirmStep';
 import { BankingCooldownStep } from './BankingCooldownStep';
 import { BankingFormStep } from './BankingFormStep';
 import { BankingRaiseStep } from './BankingRaiseStep';
 import { BankingWalletStep } from './BankingWalletStep';
-import { stepPanelClass } from './banking-dialog-styles';
+import { stepPanelClass, walletPanelClass } from './banking-dialog-styles';
 import type { BankingDialogProps } from './banking-dialog-types';
 import { useBankingDialog, type BankingForm } from './useBankingDialog';
 
@@ -29,7 +30,7 @@ export function BankingDialog(props: BankingDialogProps) {
       closeLabel={t('closeDialog', { title })}
       onClose={props.onClose}
       sheet="flow"
-      className={form.fields.action === null ? undefined : stepPanelClass}
+      className={cx(stepPanelClass, walletPanelClass)}
     >
       <BankingStep form={form} />
     </Dialog>

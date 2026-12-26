@@ -34,7 +34,7 @@ function confirmLabel(form: BankingForm): string {
 
 function ConfirmFooter({ form, action }: { form: BankingForm; action: ActionType }) {
   const { t, fields, d, handlers, submitting } = form;
-  const reviewOnly = action === 'PASS_GO' || action === 'JACKPOT_PAYOUT';
+  const reviewOnly = action === 'JACKPOT_PAYOUT';
   const overridePending = d.purchaseOverride !== undefined && !fields.overrideConfirmed;
   return (
     <SheetActions className={stepFooterClass}>

@@ -32,7 +32,7 @@ description: Develop the Monopoly Bank repository efficiently and safely. Use wh
 - Keep Monopoly Bank a banking companion rather than a board engine. Do not add property ownership, board position, or turn-order state.
 - Reject insufficient funds and negative balances without writes; return safe structured balance details where the established API contract provides them.
 - Interpret player→all amounts per recipient and all→player amounts per payer, validating every affected wallet before any write.
-- Require the established review/confirmation flow for balance changes, including source, destination, amount, relevant total, and resulting balances.
+- Record a reversible balance change on the tap and offer Undo (a reversal). Require the review/confirmation flow (source, destination, amount, total, resulting balances) for what cannot be reversed: the Free Parking pot, bank loans, loan repayments, free-text mortgages, price overrides, bankruptcy.
 - A mortgage (`MORTGAGE`) pays the bank amount for a free-text property and a redemption (`MORTGAGE_REDEMPTION`) costs the value plus 10%; the `mortgages` table records only what is currently mortgaged, never ownership. Both are explicit transactions, written in the same batch, and cannot be reversed.
 - Keep dice behaviour within the existing bounded dice/jail contract. Its presentation and motion follow `docs/ui-design-system.md`.
 

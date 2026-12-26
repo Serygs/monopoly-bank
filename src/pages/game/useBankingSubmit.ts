@@ -2,7 +2,7 @@ import { monopolyBankApi } from '../../api/monopoly-bank-api';
 import type { CreateTransactionResponse } from '../../../shared/contracts/api';
 import { completedAmount, cooldownRetryRounds } from './banking-dialog-model';
 import type { BankingRequest } from './banking-dialog-derive';
-import type { BankingFields } from './banking-dialog-fields';
+import { selectActionPatch, type BankingFields } from './banking-dialog-fields';
 import type { BankingDialogProps } from './banking-dialog-types';
 import { emptyRaisePlan } from './banking-raise-plan';
 import type { BankingState } from './useBankingState';
@@ -128,7 +128,12 @@ export function useBankingSubmit(input: SubmitInput) {
         last.bankLoanCooldowns,
         last.jackpot,
         last.properties,
+        done.map((result) => result.transaction),
       );
+      // The wallet stays open on its first screen, with the new balance.
+      patch(selectActionPatch(null, false, ''));
+      patch({ section: null, streetId: '' });
+      commandIdsRef.current.clear();
     } catch (caught) {
       const rounds = cooldownRetryRounds(caught);
       if (rounds === null) {

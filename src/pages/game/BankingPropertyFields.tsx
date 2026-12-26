@@ -1,5 +1,6 @@
 import { AmountSelector } from '../../components/AmountSelector';
-import { Field, FieldError, FieldHint, MoneyValue, Toggle } from '../../components/ui';
+import { FieldHint, Toggle } from '../../components/ui';
+import { RentFields } from './BankingRentFields';
 import { BuildingStepper } from './BuildingStepper';
 import { MortgageDetails, RedemptionPicker } from './MortgageFields';
 import { TileMultiPicker, TilePicker } from './TilePicker';
@@ -14,9 +15,9 @@ function PurchaseFields({ form }: { form: BankingForm }) {
         legend={t('tileChooseBuy')}
         items={items.buy}
         value={fields.tileId}
-        onChange={handlers.chooseTile}
+        onChange={handlers.payTile}
       />
-      {d.selectedTile !== null && (
+      {(d.selectedTile !== null || fields.overrideOn || items.buy.length > 0) && (
         <div className="grid gap-(--mb-space-3)">
           <Toggle
             variant="inline"
@@ -55,45 +56,6 @@ function BuildFields({ form }: { form: BankingForm }) {
       balance={funds.available}
       currency={inputs.currency}
     />
-  );
-}
-
-function RentFields({ form }: { form: BankingForm }) {
-  const { t, inputs, fields, d, items, handlers } = form;
-  return (
-    <>
-      <TilePicker
-        currency={inputs.currency}
-        legend={t('tileChooseRent')}
-        items={items.rent}
-        value={fields.tileId}
-        onChange={handlers.chooseTile}
-      />
-      {d.needsDiceSum && (
-        <Field variant="dialog" label={t('rentDiceSum')}>
-          <input
-            value={fields.diceSum}
-            inputMode="numeric"
-            autoComplete="off"
-            onChange={(event) => handlers.changeDiceSum(event.target.value)}
-          />
-        </Field>
-      )}
-      {d.diceSumInvalid && (
-        <FieldError as="p" announce>
-          {t('rentDiceSumInvalid')}
-        </FieldError>
-      )}
-      {d.selectedTile !== null && d.rentAmount !== null && (
-        <div className="flex items-baseline justify-between gap-(--mb-space-3)">
-          <span className="text-secondary">{t('rentAmountLabel')}</span>
-          <strong aria-live="polite">
-            <MoneyValue amount={d.rentAmount} currency={inputs.currency} />
-          </strong>
-        </div>
-      )}
-      <FieldHint>{t('rentComputedHint')}</FieldHint>
-    </>
   );
 }
 

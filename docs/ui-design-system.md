@@ -703,17 +703,34 @@ reachable at every size.
 
 #### Compact banking sheet (below `md`)
 
-The banking sheet (`src/pages/game/BankingDialog.tsx`) has three steps: the action
-list, the form, and the confirmation. Each step fits one phone screen
-(393×852 and 430×932) without scrolling for up to six players.
+The banking sheet (`src/pages/game/BankingDialog.tsx`) is the wallet's menu
+screens, the form, and, only where a step cannot be undone, the confirmation.
+Every screen is the full phone sheet with the way back or out bottom-left, so
+nothing jumps between them. Each step fits one phone screen (393×852 and
+430×932) without scrolling for up to six players; long tile lists scroll.
 
-- **Structure.** The form and confirmation steps are a three-row grid: header,
-  a body that alone scrolls (`min-h-0 overflow-y-auto`), and a footer outside the
-  scroll area. The footer never overlaps content. On compact it is one row: Back
-  (secondary) and the primary action, the primary wider.
-- **No filler copy.** The action description is visually hidden (still read by
-  screen readers). There is no standing "enter a number" hint and no "optional"
-  note; errors appear only when there is one.
+- **Structure.** Screens are a three-row grid: header, a body that alone scrolls
+  (`min-h-0 overflow-y-auto`), and a footer outside the scroll area. The footer
+  never overlaps content. On compact it is one row: Back (secondary) and the
+  primary action, the primary wider. Short screens (`short-screen:`) use denser
+  tiles, chips and keys (never under 44px).
+- **Wallet home.** The frequent actions as tiles (on a board: rent, buy, pay
+  bank, from bank), Pass GO and, under its rule, GO ×2 with their sums, then a
+  2×2 block of submenus (property, loans, group) and the Free Parking pot with
+  its amount, then history and the bankruptcy text button. Submenus are screens
+  of their own, not disclosures.
+- **Tap to pay.** Rent is one list in board order (colour stripe, name, owner,
+  amount) with a colour jump row; a tap records it, and a utility opens the dice
+  totals 2–12. Buying, Pass GO and a street's build, sell, mortgage and redeem
+  actions record on the tap too.
+- **Undo instead of confirm.** A recorded operation that can be reversed shows a
+  toast with Undo (8 s), which writes a `REVERSAL`. The confirmation step remains
+  for what cannot be undone or needs a second look: the Free Parking pot (paying
+  in and collecting), bank loans, loan repayments, free-text mortgages and
+  redemptions, and a price override. The record button names the sum.
+- **Bankruptcy.** Nothing is preselected; the review button is disabled until a
+  recipient is chosen, the choice is marked with an accent ring and a check, and
+  a confirmation follows.
 - **Recipient.** With exactly one possible recipient it is preselected and shown
   as one read-only line. With several, they are horizontally scrolling chips
   (swatch, name, balance) that keep `aria-pressed`.
@@ -725,17 +742,18 @@ list, the form, and the confirmation. Each step fits one phone screen
   dot is accepted. The on-screen keypad is the input method, so the amount field
   does not raise the system keyboard (`inputMode="none"`); a physical keyboard
   still types into it. The keypad is four 48px rows.
+- **Placement.** The amount block sits at the foot of the screen, under the
+  thumb; from `md` up the keypad stands beside the field and quick amounts.
 - **Total in front.** The whole amount with its currency symbol ("= $85 000") sits
   directly under the field for every unit, together with Clear and the favourite
   toggle, so the player never scrolls to see what will move.
-- **Quick amounts.** One horizontally scrolling row ordered favourites, recent,
+- **Quick amounts.** Wrapping rows (one scrolling row on short screens) ordered favourites, recent,
   then presets, without duplicates. Presets scale to the game's starting balance:
   a round 1, 2 or 5 × 10ⁿ unit at or below a tenth of it, times 1, 1.5, 2, 3, 5
   and 10 (15 000 000 gives 1M, 1.5M, 2M, 3M, 5M, 10M). A favourite shows a star
   inside its chip; one toggle beside the amount adds or removes the current
   amount as a favourite.
 - **Comment** is a collapsed "Add comment" row that expands in place.
-- **Pass GO** has no inputs, so it opens directly on the confirmation.
 - **Confirmation** leads with the amount and the from → to line, then the
   resulting balance and any comment. Repeated rows (actor, operation) and the
   list of all resulting balances are secondary: the list is collapsed.

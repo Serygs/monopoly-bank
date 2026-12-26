@@ -8,6 +8,7 @@ import type {
   Loan,
   Mortgage,
   Player,
+  Transaction,
 } from '../../../shared/types/monopoly';
 import type { ActionType, BankingResponseFields } from './game-page-helpers';
 
@@ -60,6 +61,8 @@ export interface BankingDialogProps {
     bankLoanCooldowns?: BankLoanCooldown[],
     jackpot?: number,
     properties?: GameProperty[],
+    /** The operations just recorded, so the last one can be offered for undo. */
+    recorded?: Transaction[],
   ) => void;
   /** One operation from the "Find funds" menu was recorded; the dialog stays open. */
   onFundsRaised: (response: BankingResponseFields) => void;
