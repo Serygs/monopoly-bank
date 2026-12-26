@@ -12,13 +12,20 @@ function FixedPayments({ form }: { form: BankingForm }) {
     ['jailFine', settings.jailFine],
   ] as const;
   return (
-    <div className="grid gap-(--mb-space-2)" role="group" aria-label={t('fixedPayments')}>
-      <span className="text-small font-semibold text-secondary">{t('fixedPayments')}</span>
-      <div className="flex flex-wrap gap-(--mb-space-2)">
+    <div
+      className="mb-(--mb-space-2) grid gap-(--mb-space-2) short-screen:mb-[6px]"
+      role="group"
+      aria-label={t('fixedPayments')}
+    >
+      <span className="text-small font-semibold text-secondary short-screen:sr-only">
+        {t('fixedPayments')}
+      </span>
+      <div className="grid grid-cols-3 gap-(--mb-space-2)">
         {chips.map(([key, fixedAmount]) => (
           <Button
             key={key}
             variant="secondary"
+            className="px-[6px]! short-screen:min-h-[44px]! short-screen:py-[2px]!"
             onClick={() =>
               handlers.reviewFixedPayment(
                 t(key),
@@ -27,7 +34,11 @@ function FixedPayments({ form }: { form: BankingForm }) {
               )
             }
           >
-            {t(key)} · <MoneyValue amount={fixedAmount} currency={inputs.currency} />
+            <span className="grid min-w-0 gap-[2px] text-small leading-[1.15] short-screen:text-[0.72rem]">
+              <span>{t(key)}</span>
+              <span className="sr-only"> · </span>
+              <MoneyValue amount={fixedAmount} currency={inputs.currency} />
+            </span>
           </Button>
         ))}
       </div>
@@ -46,6 +57,7 @@ export function BankingAmountFields({ form }: { form: BankingForm }) {
   const { t, inputs, fields, props, presets, handlers, d } = form;
   return (
     <>
+      <FixedPayments form={form} />
       {d.requestAction === 'TO_JACKPOT' && <FieldHint>{t('payToPotHint')}</FieldHint>}
       {showsAmountSelector(form) && (
         <AmountSelector
@@ -57,9 +69,9 @@ export function BankingAmountFields({ form }: { form: BankingForm }) {
           presets={presets}
           onToggleFavorite={props.onToggleFavorite}
           onQuickAmountSelect={handlers.reviewQuickAmount}
+          split
         />
       )}
-      <FixedPayments form={form} />
     </>
   );
 }

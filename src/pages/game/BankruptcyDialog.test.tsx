@@ -59,6 +59,19 @@ async function reviewToBo(user: ReturnType<typeof userEvent.setup>) {
 }
 
 describe('BankruptcyDialog with a board', () => {
+  it('waits for a recipient and marks the chosen one', async () => {
+    const { user } = renderDialog();
+    const review = screen.getByRole('button', { name: /review/i });
+    expect(review).toBeDisabled();
+    await user.click(screen.getByRole('button', { name: /Bo/ }));
+    expect(screen.getByRole('button', { name: /Bo/ })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('button', { name: 'To Bank' })).toHaveAttribute(
+      'aria-pressed',
+      'false',
+    );
+    expect(review).toBeEnabled();
+  });
+
   it('shows the properties that pass on, the buildings sold and the creditor fee', async () => {
     const { user } = renderDialog();
     await reviewToBo(user);
@@ -71,6 +84,7 @@ describe('BankruptcyDialog with a board', () => {
 
   it('says the tiles return unmortgaged when the bank is the creditor', async () => {
     const { user } = renderDialog();
+    await user.click(screen.getByRole('button', { name: 'To Bank' }));
     await user.click(screen.getByRole('button', { name: /review/i }));
     expect(screen.getByText(/2 properties go back to the bank/)).toBeInTheDocument();
     expect(screen.queryByText(/pays the bank/)).not.toBeInTheDocument();
@@ -208,6 +222,7 @@ describe('BankruptcyDialog preview matches what the domain writes', () => {
       const mine = registry.filter((item) => item.ownerPlayerId === 'p1');
       const proceeds = written.transaction.totalAmount - 100_000;
       const user = open(registry);
+      await user.click(screen.getByRole('button', { name: 'To Bank' }));
       await user.click(screen.getByRole('button', { name: /review/i }));
       const buildings = mine.reduce((sum, item) => sum + item.houses, 0);
       if (buildings > 0)

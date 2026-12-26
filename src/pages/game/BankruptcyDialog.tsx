@@ -41,6 +41,10 @@ export interface BankruptcyDialogProps {
   ) => void;
 }
 
+/* The chosen recipient is unmistakable: an accent ring, tint and a check mark. */
+const choiceClass =
+  'aria-pressed:border-accent! aria-pressed:bg-accent-soft! aria-pressed:shadow-[inset_0_0_0_2px_var(--mb-color-accent)]! aria-pressed:after:content-["✓"] aria-pressed:after:font-bold aria-pressed:after:text-accent';
+
 export function BankruptcyDialog({
   gameId,
   player,
@@ -54,7 +58,9 @@ export function BankruptcyDialog({
   onCompleted,
 }: BankruptcyDialogProps) {
   const { t } = useLanguage();
-  const [creditorId, setCreditorId] = useState<string | null>(null);
+  // `null` is the bank, `undefined` nothing chosen yet: the next step waits for a choice.
+  const [chosenId, setCreditorId] = useState<string | null | undefined>(undefined);
+  const creditorId = chosenId ?? null;
   const [confirming, setConfirming] = useState(false);
   const [error, setError] = useState<unknown | null>(null);
   const creditor = players.find((candidate) => candidate.id === creditorId) ?? null;
@@ -158,7 +164,12 @@ export function BankruptcyDialog({
           <DialogBody>{t('chooseBankruptcyDestination', { name: player.name })}</DialogBody>
           {hasBankLoan && <Notice tone="info">{t('bankruptcyBankLoanHint')}</Notice>}
           <div className={actionGridClass}>
-            <Button variant="secondary" onClick={() => setCreditorId(null)}>
+            <Button
+              variant="secondary"
+              aria-pressed={chosenId === null}
+              className={choiceClass}
+              onClick={() => setCreditorId(null)}
+            >
               {t('toBank')}
             </Button>
             {players
@@ -167,6 +178,8 @@ export function BankruptcyDialog({
                 <Button
                   variant="secondary"
                   key={candidate.id}
+                  aria-pressed={chosenId === candidate.id}
+                  className={choiceClass}
                   onClick={() => setCreditorId(candidate.id)}
                 >
                   {t('toPlayer', { name: candidate.name })}
@@ -177,7 +190,11 @@ export function BankruptcyDialog({
             <Button variant="secondary" onClick={onClose}>
               {t('cancel')}
             </Button>
-            <Button variant="danger" onClick={() => setConfirming(true)}>
+            <Button
+              variant="danger"
+              disabled={chosenId === undefined}
+              onClick={() => setConfirming(true)}
+            >
               {t('reviewBankruptcy')}
             </Button>
           </SheetActions>

@@ -204,13 +204,11 @@ test.describe('production browser pyramid', () => {
 
     await millions.click();
     await pressKeypadDigit(owner.page, '6');
-    await owner.page
-      .getByRole('button', { name: /review transaction|перевірити транзакцію/i })
-      .click();
-    await owner.page
-      .getByRole('button', { name: /confirm transaction|підтвердити транзакцію/i })
-      .click();
-    await expect(owner.page.getByRole('dialog')).toBeHidden();
+    // A payment to the bank records on the tap and the wallet stays open on its first screen.
+    await owner.page.getByRole('button', { name: /^(pay|заплатити) \D*6\D000\D000/i }).click();
+    await expect(
+      owner.page.getByRole('button', { name: /^pay bank$|^заплатити банку$/i }),
+    ).toBeVisible();
     // Amounts are whole units: six million entered must be recorded as 6 000 000, not 6000.
     await expect
       .poll(async () => balanceOf(await readGameDetails(owner.page, gameId), playerId))

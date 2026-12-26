@@ -76,8 +76,8 @@ describe('banking dialog model', () => {
     expect(completedAmount('PLAYER_TO_BANK', 200)).toBe(200);
   });
 
-  it('opens Pass GO and the pot collection on the confirmation', () => {
-    expect(selectActionPatch('PASS_GO', true, 'double').confirming).toBe(true);
+  it('records Pass GO at once and reviews the pot collection', () => {
+    expect(selectActionPatch('PASS_GO', true, 'double').autoSubmit).toBe(true);
     expect(selectActionPatch('JACKPOT_PAYOUT', false, 'double').confirming).toBe(true);
     expect(selectActionPatch('PLAYER_TO_BANK', false, 'double').confirming).toBe(false);
     expect(selectActionPatch('PASS_GO', true, 'double').comment).toBe('double');

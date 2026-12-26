@@ -1,3 +1,4 @@
+import { useEffect } from 'react';
 import { defaultGameRules } from '../../../shared/types/monopoly';
 import { useBuildingLabel } from '../../components/game/property-labels';
 import { apiErrorMessage } from '../../i18n/api-errors';
@@ -6,6 +7,7 @@ import type { Translate } from '../../i18n/translations';
 import { auctionReserveFor } from '../../utils/auction';
 import { formatMoney } from '../../utils/money';
 import { presetAmounts } from '../../utils/quick-amounts';
+import { needsReview } from './banking-actions';
 import {
   deriveBanking,
   previewFor,
@@ -22,6 +24,7 @@ import { fieldHandlers, flowHandlers } from './banking-dialog-handlers';
 import type { BankingDialogProps } from './banking-dialog-types';
 import { isFormValid } from './banking-dialog-validity';
 import { raiseRequests, raiseSummary } from './banking-raise-plan';
+import { sectionLabelKeys } from './banking-wallet-menu';
 import { confirmedPropertyName, tileItems } from './banking-tile-items';
 import {
   actionLabel,
@@ -70,15 +73,18 @@ function fundsFor(inputs: BankingInputs, amount: number, action: ActionType | nu
 function useBankingTexts(
   inputs: BankingInputs,
   d: BankingDerived,
-  action: ActionType | null,
+  { action, section, streetId }: BankingFields,
   error: unknown,
 ) {
   const { t } = useLanguage();
   const buildingLabel = useBuildingLabel();
   const money = (value: number) => formatMoney(value, inputs.currency);
+  const street = d.views.find((view) => view.tile.id === streetId);
   const title =
     d.requestAction === null
-      ? t('walletTitle', { name: inputs.player.name })
+      ? section === null
+        ? t('walletTitle', { name: inputs.player.name })
+        : (street?.tile.name ?? t(sectionLabelKeys[section]))
       : actionLabel(d.requestAction, t);
   const transactionError =
     error === null
@@ -129,7 +135,7 @@ export function useBankingDialog(props: BankingDialogProps) {
     isFormValid(inputs, fields, d, request) &&
     requests.every((item) => item !== null) &&
     funds.error === null;
-  const texts = useBankingTexts(inputs, d, fields.action, state.error);
+  const texts = useBankingTexts(inputs, d, fields, state.error);
   const handlers = {
     patchField: state.patch,
     ...fieldHandlers(state.edit),
@@ -155,6 +161,17 @@ export function useBankingDialog(props: BankingDialogProps) {
         : redemptionsPatch(d.mortgage.playerMortgages.filter((item) => ids.includes(item.id))),
   });
   const submitRaise = useRaiseSubmit({ props, state, requests: planRequests });
+  // The fields of a tap are only complete after the next render, so the record is made here.
+  const { autoSubmit } = fields;
+  const patch = state.patch;
+  useEffect(() => {
+    if (!autoSubmit) return;
+    patch({ autoSubmit: false });
+    // Short funds or a missing detail leave the form open instead.
+    if (valid) void submit();
+    // Only the flag starts it; `submit` and `valid` are those of the render that set it.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [autoSubmit]);
   return {
     ...texts,
     props,
@@ -163,6 +180,12 @@ export function useBankingDialog(props: BankingDialogProps) {
     d,
     funds,
     valid,
+    reviewed: needsReview({
+      action: fields.action,
+      payToPot: fields.payToPot,
+      hasBoard: d.board !== null,
+      priceOverride: d.purchaseOverride !== undefined,
+    }),
     handlers,
     submit,
     submitRaise,

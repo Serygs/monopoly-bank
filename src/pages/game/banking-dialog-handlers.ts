@@ -51,26 +51,26 @@ export interface FlowContext {
 }
 
 function quickHandlers(ctx: FlowContext) {
-  const { inputs, fields, d, available, edit } = ctx;
+  const { inputs, fields, available, edit } = ctx;
 
   // Picking a sum the wallet cannot cover goes straight to the "Find funds" menu.
+  // The pot cannot give a tax back, so only that one is reviewed; the rest is paid by the tap.
   const reviewFixedPayment = (label: string, fixedAmount: number, toPot: boolean) =>
     edit({
       amount: String(fixedAmount),
       payToPot: toPot,
       comment: label,
-      ...(available >= fixedAmount ? { confirming: true } : { raising: true }),
+      ...(available < fixedAmount
+        ? { raising: true }
+        : toPot
+          ? { confirming: true }
+          : { autoSubmit: true }),
     });
 
   const reviewQuickAmount = (nextAmount: number) => {
     const spender = { ...inputs.player, balance: available };
     const short = preflightShortfall(fields.action, spender, inputs.players, nextAmount) !== null;
-    edit({
-      amount: String(nextAmount),
-      payToPot: false,
-      raising: short,
-      confirming: !short && fields.action === 'PLAYER_TO_PLAYER' && d.target !== null,
-    });
+    edit({ amount: String(nextAmount), payToPot: false, raising: short });
   };
 
   return { reviewFixedPayment, reviewQuickAmount };
@@ -126,6 +126,28 @@ export function flowHandlers(ctx: FlowContext) {
   const select = (next: ActionType | null, exact = false) =>
     edit(selectActionPatch(next, exact, t('passGoExactComment')));
 
+  const openSection = (section: BankingFields['section']) => edit({ section, streetId: '' });
+  const openStreet = (streetId: string) => edit({ streetId });
+
+  /** A tile tap that pays at once: rent, or a purchase at the list price. */
+  const payTile = (view: TileView) =>
+    edit({
+      tileId: view.tile.id,
+      overrideConfirmed: false,
+      diceSum: '',
+      autoSubmit:
+        !fields.overrideOn && (fields.action !== 'PAY_RENT' || view.tile.type !== 'utility'),
+    });
+  const payDice = (diceSum: number) => edit({ diceSum: String(diceSum), autoSubmit: true });
+
+  /** One action on an own street: the street is known, so the tap records it. */
+  const streetAction = (next: ActionType, changes: Partial<BankingFields>) =>
+    edit({
+      ...selectActionPatch(next, false, t('passGoExactComment')),
+      ...changes,
+      autoSubmit: !(d.board === null),
+    });
+
   /** Back from a form: to the menu it was opened from, or to the wallet's actions. */
   const leaveForm = () => (fields.resume === null ? select(null) : edit(fields.resume));
 
@@ -158,6 +180,11 @@ export function flowHandlers(ctx: FlowContext) {
 
   return {
     select,
+    openSection,
+    openStreet,
+    payTile,
+    payDice,
+    streetAction,
     leaveForm,
     review,
     borrowAnyway,

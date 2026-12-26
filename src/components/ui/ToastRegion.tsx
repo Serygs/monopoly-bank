@@ -3,12 +3,19 @@ import { createPortal } from 'react-dom';
 import { useLanguage } from '../../i18n/language-context';
 import { cx, type NoticeTone } from './class-names';
 import { Toast } from './Toast';
-import { FeedbackContext, TOAST_DURATION_MS, TOAST_LIMIT, type Notify } from './useFeedback';
+import {
+  FeedbackContext,
+  TOAST_ACTION_DURATION_MS,
+  TOAST_DURATION_MS,
+  TOAST_LIMIT,
+  type Notify,
+} from './useFeedback';
 
 interface QueuedToast {
   id: number;
   tone: NoticeTone;
   message: string;
+  action?: { label: string; onSelect: () => void };
 }
 
 /** An auto-dismiss countdown; `handle` is unset while the toast is held (paused). */
@@ -75,20 +82,20 @@ export function FeedbackProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const notify = useCallback<Notify>(
-    ({ tone, message }) => {
+    ({ tone, message, action }) => {
       nextId.current += 1;
       const id = nextId.current;
       // A repeated message replaces its earlier copy, so it is announced again, not stacked.
       setToasts((current) =>
         [
           ...current.filter((toast) => toast.tone !== tone || toast.message !== message),
-          { id, tone, message },
+          { id, tone, message, action },
         ].slice(-TOAST_LIMIT),
       );
       if (tone !== 'error') {
         timers.current.set(id, {
           handle: undefined,
-          remaining: TOAST_DURATION_MS,
+          remaining: action === undefined ? TOAST_DURATION_MS : TOAST_ACTION_DURATION_MS,
           startedAt: 0,
         });
         resume(id);
@@ -120,6 +127,7 @@ export function FeedbackProvider({ children }: { children: ReactNode }) {
       key={toast.id}
       tone={toast.tone}
       message={toast.message}
+      action={toast.action}
       closeLabel={t('dismissNotification')}
       onDismiss={() => dismiss(toast.id)}
       onPause={() => pause(toast.id)}

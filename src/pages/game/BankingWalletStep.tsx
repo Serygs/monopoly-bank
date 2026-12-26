@@ -1,9 +1,11 @@
-import { WalletMenu } from '../../components/game/WalletMenu';
-import { Button, FieldHint, MoneyValue, Notice } from '../../components/ui';
+import { WalletMenu, WalletMenuList } from '../../components/game/WalletMenu';
+import { Button, FieldHint, MoneyValue, Notice, SheetActions } from '../../components/ui';
 import { formatMoney } from '../../utils/money';
 import { loanOutstanding } from '../../utils/loans';
-import { balanceClass, bankruptcyClass } from './banking-dialog-styles';
-import { primaryItems, walletMenuGroups } from './banking-wallet-menu';
+import { StepBody } from './banking-dialog-parts';
+import { balanceClass, bankruptcyClass, stepFooterClass } from './banking-dialog-styles';
+import { menuEntries, primaryItems, sectionItems } from './banking-wallet-menu';
+import { StreetActions, StreetList } from './BankingStreets';
 import type { BankingForm } from './useBankingDialog';
 
 function OverdueNotice({ form }: { form: BankingForm }) {
@@ -26,19 +28,6 @@ function OverdueNotice({ form }: { form: BankingForm }) {
   );
 }
 
-function MenuHints({ form }: { form: BankingForm }) {
-  const { t, inputs, auctionBusy, canAuction } = form;
-  const potFilled = inputs.rules.freeParkingJackpot && inputs.jackpot > 0;
-  return (
-    <>
-      {canAuction && auctionBusy && <FieldHint>{t('auctionActionBusy')}</FieldHint>}
-      {potFilled && (
-        <FieldHint>{t('jackpotPotHint', { amount: form.money(inputs.jackpot) })}</FieldHint>
-      )}
-    </>
-  );
-}
-
 function BalanceCard({ form }: { form: BankingForm }) {
   const { t, inputs, funds } = form;
   const { player, currency } = inputs;
@@ -58,9 +47,8 @@ function BalanceCard({ form }: { form: BankingForm }) {
   );
 }
 
-export function BankingWalletStep({ form }: { form: BankingForm }) {
-  const { t, inputs, props, funds, fields, transactionError } = form;
-  const { player, rules } = inputs;
+function Home({ form }: { form: BankingForm }) {
+  const { t, props, inputs, funds, auctionBusy, canAuction, transactionError } = form;
   return (
     <>
       {transactionError !== null && <Notice tone="error">{transactionError}</Notice>}
@@ -69,28 +57,55 @@ export function BankingWalletStep({ form }: { form: BankingForm }) {
         <FieldHint>{t('auctionReservedYours', { amount: form.money(funds.reserved) })}</FieldHint>
       )}
       <OverdueNotice form={form} />
-      <WalletMenu
-        primary={primaryItems(form)}
-        exactGo={
-          rules.doubleRewardOnExactGo
-            ? {
-                label: t('passGoExact'),
-                checked: fields.exactGoChosen,
-                onChange: (exactGoChosen) => form.handlers.patchField({ exactGoChosen }),
-              }
-            : undefined
-        }
-        groups={walletMenuGroups(form)}
-      >
-        <MenuHints form={form} />
-        <Button variant="quiet" onClick={() => props.onViewHistory(player)}>
-          {t('viewPlayerHistory', { name: player.name })}
-        </Button>
-        {/* Last and quiet: a final step should not be the brightest thing in the menu. */}
-        <button type="button" className={bankruptcyClass} onClick={props.onBankrupt}>
-          {t('declareBankrupt')}
-        </button>
+      <WalletMenu primary={primaryItems(form)} entries={menuEntries(form)}>
+        {canAuction && auctionBusy && <FieldHint>{t('auctionActionBusy')}</FieldHint>}
+        <div className="grid grid-cols-2 items-center gap-[10px]">
+          <Button
+            variant="quiet"
+            aria-label={t('viewPlayerHistory', { name: inputs.player.name })}
+            onClick={() => props.onViewHistory(inputs.player)}
+          >
+            {t('walletHistory')}
+          </Button>
+          {/* Quiet: a final step should not be the brightest thing in the menu. */}
+          <button type="button" className={bankruptcyClass} onClick={props.onBankrupt}>
+            {t('declareBankrupt')}
+          </button>
+        </div>
       </WalletMenu>
+    </>
+  );
+}
+
+function Section({ form }: { form: BankingForm }) {
+  const { section, streetId } = form.fields;
+  if (section === null) return <Home form={form} />;
+  const street = form.d.views.find((view) => view.tile.id === streetId);
+  if (section === 'property' && street !== undefined)
+    return <StreetActions form={form} view={street} />;
+  return (
+    <div className="grid gap-(--mb-space-4)">
+      {section === 'property' && form.d.board !== null && <StreetList form={form} />}
+      <WalletMenuList items={sectionItems(form, section)} />
+    </div>
+  );
+}
+
+/** The wallet's menu screens; the way back or out is always the bar at the foot. */
+export function BankingWalletStep({ form }: { form: BankingForm }) {
+  const { t, fields, handlers, props } = form;
+  const back = () =>
+    fields.streetId === '' ? handlers.openSection(null) : handlers.openStreet('');
+  return (
+    <>
+      <StepBody>
+        <Section form={form} />
+      </StepBody>
+      <SheetActions className={stepFooterClass}>
+        <Button variant="secondary" onClick={fields.section === null ? props.onClose : back}>
+          {t(fields.section === null ? 'close' : 'back')}
+        </Button>
+      </SheetActions>
     </>
   );
 }
