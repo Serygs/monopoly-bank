@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { Button, Toggle } from '../ui';
+import { Button } from '../ui';
 import { cx } from '../ui/class-names';
 
 export type WalletMenuIconName = 'property' | 'loans' | 'group' | 'fund';
@@ -14,30 +14,19 @@ export type WalletMenuTone = 'expense' | 'income';
 export interface WalletMenuItem {
   key: string;
   label: string;
+  /** A second line under the label: the sum, or why it is unavailable. */
+  detail?: string;
   tone?: WalletMenuTone;
   disabled?: boolean;
   onSelect: () => void;
 }
 
-export interface WalletMenuGroup {
-  key: string;
-  label: string;
+/** A tile of the second block: opens a submenu, or does its one thing. */
+export interface WalletMenuEntry extends WalletMenuItem {
   icon: WalletMenuIconName;
-  items: readonly WalletMenuItem[];
 }
 
-export interface WalletMenuProps {
-  /** The four main tiles, in reading order. */
-  primary: readonly WalletMenuItem[];
-  /** Rendered under the main tiles, e.g. the exact-GO switch. */
-  exactGo?: { label: string; checked: boolean; onChange: (checked: boolean) => void };
-  /** Collapsible groups; a group without items is not rendered. */
-  groups: readonly WalletMenuGroup[];
-  /** Rendered after the groups, e.g. hints and the danger zone. */
-  children?: ReactNode;
-}
-
-/** Line icons (20x20, current colour) for the collapsible groups. */
+/** Line icons (20x20, current colour) for the second block. */
 const iconPaths: Record<WalletMenuIconName, string> = {
   property: 'M3 9.5L10 4l7 5.5V16a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1zM8 17v-5h4v5',
   loans:
@@ -47,7 +36,7 @@ const iconPaths: Record<WalletMenuIconName, string> = {
   fund: 'M4 3.5h12a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-11a1 1 0 0 1 1-1zM8 15V6h3a2.5 2.5 0 0 1 0 5H8',
 };
 
-function GroupIcon({ name }: { name: WalletMenuIconName }) {
+function Icon({ name }: { name: WalletMenuIconName }) {
   return (
     <svg
       aria-hidden="true"
@@ -64,8 +53,8 @@ function GroupIcon({ name }: { name: WalletMenuIconName }) {
   );
 }
 
-const tileClass = 'min-h-16 rounded-control px-(--mb-space-4) py-[10px] text-button leading-[1.15]';
-const startAlignedClass = 'justify-start text-left';
+export const walletTileClass =
+  'min-h-16 rounded-control px-(--mb-space-4) py-[10px] text-button leading-[1.15] short-screen:min-h-[52px] short-screen:py-[6px]';
 /*
  * The tone replaces the secondary button's border, fill and text in every style (the Classic and
  * Liquid Glass secondary colours are variant classes, so the tone needs `!` to win over them).
@@ -75,70 +64,82 @@ const toneClasses: Record<WalletMenuTone, string> = {
   expense: 'border-danger-border! bg-danger-soft! text-danger!',
   income: 'border-status-border! bg-status-surface! text-status-text!',
 };
-const toneClass = (tone: WalletMenuTone | undefined) =>
-  tone === undefined ? '' : toneClasses[tone];
 
-const groupClass = cx(
-  'border-t border-border',
-  '[&>summary]:flex [&>summary]:min-h-(--mb-control-height-md) [&>summary]:cursor-pointer [&>summary]:items-center [&>summary]:gap-(--mb-space-3)',
-  '[&>summary]:py-(--mb-space-2) [&>summary]:font-bold [&>summary]:text-primary',
-);
+function MenuTile({
+  item,
+  icon,
+  wide = false,
+}: {
+  item: WalletMenuItem;
+  icon?: WalletMenuIconName;
+  wide?: boolean;
+}) {
+  return (
+    <Button
+      variant="secondary"
+      className={cx(
+        walletTileClass,
+        item.tone !== undefined && toneClasses[item.tone],
+        wide ? 'col-span-2 justify-center text-center' : 'justify-start text-left',
+      )}
+      disabled={item.disabled === true}
+      onClick={item.onSelect}
+    >
+      {icon !== undefined && <Icon name={icon} />}
+      {item.detail === undefined ? (
+        item.label
+      ) : (
+        <span className="grid gap-[2px]">
+          <span>{item.label}</span>
+          <span className="text-small font-medium opacity-80">{item.detail}</span>
+        </span>
+      )}
+    </Button>
+  );
+}
+
+/** A submenu's actions, one per row. */
+export function WalletMenuList({ items }: { items: readonly WalletMenuItem[] }) {
+  return (
+    <div className="grid gap-[10px] short-screen:gap-[8px]">
+      {items.map((item) => (
+        <MenuTile key={item.key} item={item} />
+      ))}
+    </div>
+  );
+}
+
+export interface WalletMenuProps {
+  /** The main tiles, in reading order. */
+  primary: readonly WalletMenuItem[];
+  /** The second block: submenus and the pot. */
+  entries: readonly WalletMenuEntry[];
+  /** Rendered under the tiles, e.g. hints, history and the danger zone. */
+  children?: ReactNode;
+}
 
 /**
- * The wallet action menu: the primary tiles, then collapsible groups. Red marks money leaving the
+ * The wallet's first screen: the frequent actions, then the submenus. Red marks money leaving the
  * wallet, green money coming in; actions that move no money one way stay neutral.
  */
-export function WalletMenu({ primary, exactGo, groups, children }: WalletMenuProps) {
+export function WalletMenu({ primary, entries, children }: WalletMenuProps) {
+  // A tile that would be alone in its row takes the whole row. The two ways of passing GO are
+  // always the last pair, so the odd one is the last of those before them.
+  const goCount = primary.filter((item) => item.key.startsWith('PASS_GO')).length;
+  const others = primary.length - goCount;
+  const alone = (index: number) =>
+    (others % 2 === 1 && index === others - 1) || (goCount === 1 && index === primary.length - 1);
   return (
-    <div className="grid gap-(--mb-space-3)">
-      <div className="grid grid-cols-2 gap-[10px]">
+    <div className="grid gap-(--mb-space-3) short-screen:gap-(--mb-space-2)">
+      <div className="grid grid-cols-2 gap-[10px] short-screen:gap-[8px]">
         {primary.map((item, index) => (
-          <Button
-            key={item.key}
-            variant="secondary"
-            className={cx(
-              tileClass,
-              toneClass(item.tone),
-              // An odd count leaves the last tile alone in its row: it takes the whole row and
-              // centres its label.
-              primary.length % 2 === 1 && index === primary.length - 1
-                ? 'col-span-2 justify-center text-center'
-                : startAlignedClass,
-            )}
-            disabled={item.disabled === true}
-            onClick={item.onSelect}
-          >
-            {item.label}
-          </Button>
+          <MenuTile key={item.key} item={item} wide={alone(index)} />
         ))}
       </div>
-      {exactGo !== undefined && (
-        <Toggle label={exactGo.label} checked={exactGo.checked} onChange={exactGo.onChange} />
-      )}
-      <div className="grid">
-        {groups
-          .filter((group) => group.items.length > 0)
-          .map((group) => (
-            <details key={group.key} className={groupClass}>
-              <summary>
-                <GroupIcon name={group.icon} />
-                {group.label}
-              </summary>
-              <div className="grid grid-cols-2 gap-[10px] pb-(--mb-space-3) max-md:grid-cols-1">
-                {group.items.map((item) => (
-                  <Button
-                    key={item.key}
-                    variant="secondary"
-                    className={cx(tileClass, startAlignedClass, toneClass(item.tone))}
-                    disabled={item.disabled === true}
-                    onClick={item.onSelect}
-                  >
-                    {item.label}
-                  </Button>
-                ))}
-              </div>
-            </details>
-          ))}
+      <div className="grid grid-cols-2 gap-[10px] short-screen:gap-[8px]">
+        {entries.map(({ icon, ...item }) => (
+          <MenuTile key={item.key} item={item} icon={icon} />
+        ))}
       </div>
       {children}
     </div>

@@ -27,3 +27,12 @@ export const stepFooterClass = cx(
   'shrink-0 max-md:mt-0! max-md:flex-row!',
   'max-md:[&_.button]:w-auto! max-md:[&>:first-child]:flex-1 max-md:[&>:last-child]:flex-[2]',
 );
+
+/*
+ * Every wallet screen, submenus included, is the whole phone screen, so nothing jumps between
+ * them; from `md` up the centred panel is wide enough for two columns.
+ */
+export const walletPanelClass = cx(
+  'max-md:h-[calc(100dvh_-_var(--mb-app-safe-top)_-_8px)]',
+  'md:w-[min(100%,720px)]!',
+);

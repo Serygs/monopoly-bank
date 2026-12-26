@@ -8,6 +8,7 @@ export interface ToastProps {
   /** Accessible name of the close button, e.g. `t('dismissNotification')`. */
   closeLabel: string;
   onDismiss: () => void;
+  action?: { label: string; onSelect: () => void };
   /** Called when the pointer or keyboard focus first rests on the toast (WCAG 2.2.1). */
   onPause?: () => void;
   /** Called once neither the pointer nor focus is on the toast any more. */
@@ -43,11 +44,24 @@ const closeClass = cx(
   'not-disabled:active:bg-[color-mix(in_srgb,currentColor_16%,transparent)] fine-pointer:not-disabled:hover:bg-[color-mix(in_srgb,currentColor_10%,transparent)]',
 );
 
+const actionClass = cx(
+  buttonCoreClass,
+  'min-h-(--mb-control-height-md) flex-none justify-center rounded-control border-current bg-transparent px-(--mb-space-3) text-inherit',
+);
+
 /**
  * One notification in `FeedbackProvider`'s region. Hovering it or moving focus into it holds its
  * auto-dismiss timer; the timer resumes with the remaining time once both have left.
  */
-export function Toast({ tone, message, closeLabel, onDismiss, onPause, onResume }: ToastProps) {
+export function Toast({
+  tone,
+  message,
+  closeLabel,
+  onDismiss,
+  action,
+  onPause,
+  onResume,
+}: ToastProps) {
   const holds = useRef({ pointer: false, focus: false });
   const hold = (source: 'pointer' | 'focus', active: boolean) => {
     const wasHeld = holds.current.pointer || holds.current.focus;
@@ -71,6 +85,18 @@ export function Toast({ tone, message, closeLabel, onDismiss, onPause, onResume 
         onBlur={releaseFocus}
       >
         <p>{message}</p>
+        {action !== undefined && (
+          <button
+            type="button"
+            className={actionClass}
+            onClick={() => {
+              onDismiss();
+              action.onSelect();
+            }}
+          >
+            {action.label}
+          </button>
+        )}
         <button type="button" className={closeClass} aria-label={closeLabel} onClick={onDismiss}>
           ×
         </button>

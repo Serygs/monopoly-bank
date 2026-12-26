@@ -2,7 +2,6 @@ import type { PropertyGroupId } from '../../../shared/board';
 import { redemptionCost } from '../../../shared/domain/mortgage';
 import type { InterestRatePercent, Loan, Mortgage } from '../../../shared/types/monopoly';
 import { activeBankLoan, loanOutstanding } from '../../utils/loans';
-import { reviewOnlyActions } from './banking-actions';
 import type { BankingDialogProps } from './banking-dialog-types';
 import { emptyRaisePlan, type RaisePlan } from './banking-raise-plan';
 import type { ActionType } from './game-page-helpers';
@@ -27,11 +26,19 @@ export type BankingInputs = Required<
 > &
   Pick<BankingDialogProps, 'startingBalance' | 'initialAction' | 'initialTileId'>;
 
+/** A wallet submenu, opened as its own screen. */
+export type WalletSection = 'property' | 'loans' | 'group';
+
 export interface BankingFields {
   action: ActionType | null;
+  /** The submenu the wallet is on; a form opened from it comes back to it. */
+  section: WalletSection | null;
+  /** Board games: the own street whose actions are open. */
+  streetId: string;
+  /** A tap that already says everything (a rent card, passing GO) records at once. */
+  autoSubmit: boolean;
   tileId: string;
   diceSum: string;
-  exactGoChosen: boolean;
   targetId: string;
   amount: string;
   comment: string;
@@ -64,7 +71,8 @@ export interface BankingFields {
   resume: BankingFields | null;
 }
 
-const clearedFields: Omit<BankingFields, 'action' | 'exactGoChosen'> = {
+const clearedFields: Omit<BankingFields, 'action' | 'section' | 'streetId'> = {
+  autoSubmit: false,
   tileId: '',
   diceSum: '',
   targetId: '',
@@ -136,7 +144,8 @@ export function initialFields(inputs: BankingInputs): BankingFields {
   return {
     ...clearedFields,
     action: openingAction(inputs, bankLoan),
-    exactGoChosen: false,
+    section: null,
+    streetId: '',
     tileId: inputs.initialAction === 'MORTGAGE_REDEMPTION' ? '' : (inputs.initialTileId ?? ''),
     amount: openingAmount(bankLoan, redemption),
     mortgageId: redemption?.id ?? '',
@@ -155,7 +164,8 @@ export function selectActionPatch(
     action: next,
     exactLanding: exact,
     comment: exact ? exactComment : '',
-    confirming: next !== null && reviewOnlyActions.has(next),
+    confirming: next === 'JACKPOT_PAYOUT',
+    autoSubmit: next === 'PASS_GO',
   };
 }
 

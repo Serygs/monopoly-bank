@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { buildBoardSnapshot, getBoardPreset } from '../../../shared/board';
@@ -43,6 +43,9 @@ function renderDialog(players: Player[], overrides: Partial<BankingDialogProps> 
   );
   return { props, user: userEvent.setup() };
 }
+
+/** The button that records at once: it names what it moves. */
+const primaryAction = /^(Pay|Receive)( \$[\d\s,.]+)?$|^Request the loan$/;
 
 function press(user: ReturnType<typeof userEvent.setup>, ...keys: string[]) {
   const keypad = screen.getByRole('group', { name: 'Numeric keypad' });
@@ -91,7 +94,7 @@ describe('BankingDialog amount entry', () => {
     await user.click(screen.getByRole('button', { name: 'Whole units' }));
     expect(amount).toHaveValue('1.5');
     expect(amount).toHaveAttribute('aria-invalid', 'true');
-    expect(screen.getByRole('button', { name: 'Review transaction' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: primaryAction })).toBeDisabled();
 
     await user.click(screen.getByRole('button', { name: 'Millions' }));
     expect(amount).toHaveAttribute('aria-invalid', 'false');
@@ -161,15 +164,12 @@ describe('BankingDialog group transfers with a bankrupt player', () => {
 
   async function reviewGroup(action: string) {
     const { user, props } = renderDialog([olena, taras, iryna, dmytro]);
+    await user.click(screen.getByRole('button', { name: 'Group' }));
     await user.click(screen.getByRole('button', { name: action }));
     await user.click(screen.getByRole('button', { name: 'Whole units' }));
     await press(user, '1', '0', '0');
-    await user.click(screen.getByRole('button', { name: 'Review transaction' }));
     return { user, props };
   }
-
-  const totalShown = () =>
-    within(screen.getByText('Total').parentElement as HTMLElement).getByRole('definition');
 
   it.each([
     ['Everyone Pays Me', 'ALL_TO_PLAYER', { recipientPlayerId: 'p1', amountPerPlayer: 100 }],
@@ -179,8 +179,8 @@ describe('BankingDialog group transfers with a bankrupt player', () => {
       .spyOn(monopolyBankApi, 'createTransaction')
       .mockResolvedValue({ transaction: { amount: 100 }, players: [] } as never);
     const { user, props } = await reviewGroup(action);
-    expect(totalShown()).toHaveTextContent('200');
-    await user.click(screen.getByRole('button', { name: 'Confirm transaction' }));
+    expect(screen.getByRole('button', { name: primaryAction })).toHaveTextContent('200');
+    await user.click(screen.getByRole('button', { name: primaryAction }));
     expect(createTransaction).toHaveBeenCalledWith('g1', { type, ...fields }, expect.any(String));
     expect(props.onCompleted).toHaveBeenCalledTimes(1);
     createTransaction.mockRestore();
@@ -192,9 +192,9 @@ describe('BankingDialog compact flow', () => {
     const { user } = renderDialog([olena, taras]);
     await user.click(screen.getByRole('button', { name: 'Pay Player' }));
     expect(screen.getByRole('group', { name: 'Choose recipient' })).toHaveTextContent('Taras');
-    // A quick amount needs no recipient tap: it goes straight to the confirmation.
+    // A quick amount needs no recipient tap: the button names what it will pay.
     await user.click(screen.getByRole('button', { name: /100 000/ }));
-    expect(screen.getByRole('button', { name: 'Confirm transaction' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: primaryAction })).toBeEnabled();
   });
 
   it('keeps the recipient choice when several players can be paid', async () => {
@@ -202,7 +202,7 @@ describe('BankingDialog compact flow', () => {
     await user.click(screen.getByRole('button', { name: 'Pay Player' }));
     expect(screen.getByRole('button', { name: /Taras/ })).toHaveAttribute('aria-pressed', 'false');
     expect(screen.getByRole('button', { name: /Iryna/ })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Review transaction' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: primaryAction })).toBeDisabled();
   });
 
   it('collapses the comment until it is asked for', async () => {
@@ -213,12 +213,16 @@ describe('BankingDialog compact flow', () => {
     expect(screen.getByRole('textbox', { name: 'Comment' })).toBeInTheDocument();
   });
 
-  it('opens Pass GO on its confirmation and returns to the actions with Back', async () => {
-    const { user } = renderDialog([olena, taras]);
-    await user.click(screen.getByRole('button', { name: 'Pass GO' }));
-    expect(screen.getByRole('button', { name: 'Confirm transaction' })).toBeEnabled();
-    await user.click(screen.getByRole('button', { name: 'Back' }));
+  it('records Pass GO on the tap and stays on the wallet', async () => {
+    const createTransaction = vi
+      .spyOn(monopolyBankApi, 'createTransaction')
+      .mockResolvedValue({ transaction: { amount: 200_000 }, players: [] } as never);
+    const { user, props } = renderDialog([olena, taras]);
+    await user.click(screen.getByRole('button', { name: /^Pass GO/ }));
+    expect(createTransaction).toHaveBeenCalledTimes(1);
+    expect(props.onCompleted).toHaveBeenCalledOnce();
     expect(screen.getByRole('button', { name: 'Pay Player' })).toBeInTheDocument();
+    createTransaction.mockRestore();
   });
 
   it('returns from the form to the action list with Back', async () => {
@@ -240,7 +244,7 @@ describe('BankingDialog house rules', () => {
 
   it('offers the exact-landing action only when the game enables the rule', async () => {
     const off = renderDialog([olena, taras]);
-    expect(screen.queryByRole('switch', { name: /Landed exactly on GO/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /GO ×2/ })).toBeNull();
     off.props.onClose();
   });
 
@@ -253,16 +257,15 @@ describe('BankingDialog house rules', () => {
       rules: { ...defaultGameRules, doubleRewardOnExactGo: true },
       passGoReward: 200_000,
     });
-    await user.click(screen.getByRole('switch', { name: 'Landed exactly on GO (double)' }));
-    await user.click(screen.getByRole('button', { name: 'Pass GO' }));
-    expect(screen.getAllByText('$400 000').length).toBeGreaterThan(0);
-    expect(screen.getByRole('textbox', { name: 'Comment' })).toHaveValue(
-      'Landed exactly on GO: double reward',
-    );
-    await user.click(screen.getByRole('button', { name: 'Confirm transaction' }));
+    await user.click(screen.getByRole('button', { name: /GO ×2/ }));
     expect(createTransaction).toHaveBeenCalledWith(
       'g1',
-      expect.objectContaining({ type: 'PASS_GO', playerId: 'p1', exactLanding: true }),
+      expect.objectContaining({
+        type: 'PASS_GO',
+        playerId: 'p1',
+        exactLanding: true,
+        comment: 'Landed exactly on GO: double reward',
+      }),
       expect.any(String),
     );
     expect(props.onCompleted).toHaveBeenCalled();
@@ -278,14 +281,16 @@ describe('BankingDialog house rules', () => {
       rules: { ...defaultGameRules, doubleRewardOnExactGo: true },
       passGoReward: 200_000,
     });
-    await user.click(screen.getByRole('button', { name: 'Pass GO' }));
-    await user.click(screen.getByRole('button', { name: 'Confirm transaction' }));
+    await user.click(screen.getByRole('button', { name: /^Pass GO/ }));
     const request = createTransaction.mock.calls[0]?.[1];
     expect(request).toEqual({ type: 'PASS_GO', playerId: 'p1' });
     createTransaction.mockRestore();
   });
 
-  it('shows the taxes and jail fine from the game settings and reviews the chosen one', async () => {
+  it('shows the taxes and jail fine from the game settings and pays the chosen one at once', async () => {
+    const createTransaction = vi
+      .spyOn(monopolyBankApi, 'createTransaction')
+      .mockResolvedValue({ transaction: { amount: 1_000_000 }, players: [] } as never);
     const { user } = renderDialog([olena, taras], { settings });
     await user.click(screen.getByRole('button', { name: 'Pay Bank' }));
     const group = screen.getByRole('group', { name: 'Taxes and fines' });
@@ -295,8 +300,12 @@ describe('BankingDialog house rules', () => {
         .map((chip) => chip.textContent),
     ).toEqual(['Income tax · $2 000 000', 'Luxury tax · $1 000 000', 'Jail fine · $500 000']);
     await user.click(within(group).getByRole('button', { name: /Luxury tax/ }));
-    expect(screen.getByRole('button', { name: 'Confirm transaction' })).toBeEnabled();
-    expect(screen.getByText('Luxury tax')).toBeInTheDocument();
+    expect(createTransaction.mock.calls[0]?.[1]).toMatchObject({
+      type: 'PLAYER_TO_BANK',
+      amount: 1_000_000,
+      comment: 'Luxury tax',
+    });
+    createTransaction.mockRestore();
   });
 
   it('goes straight to finding funds when the payer cannot afford the fixed payment', async () => {
@@ -327,6 +336,7 @@ describe('BankingDialog mortgages', () => {
 
   it('offers to mortgage always, but to redeem only when the player has a mortgage', () => {
     const without = renderDialog([olena, taras]);
+    fireEvent.click(screen.getByRole('button', { name: 'Property' }));
     expect(screen.getByRole('button', { name: 'Mortgage property' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Redeem mortgage' })).toBeNull();
     without.props.onClose();
@@ -334,11 +344,13 @@ describe('BankingDialog mortgages', () => {
 
   it('shows the redeem action for the owner of a mortgage but not for another player', () => {
     renderDialog([olena, taras], { mortgages: [{ ...boardwalk, playerId: 'p2' }] });
+    fireEvent.click(screen.getByRole('button', { name: 'Property' }));
     expect(screen.queryByRole('button', { name: 'Redeem mortgage' })).toBeNull();
   });
 
   it('needs a name, a value and the no-buildings confirmation before it can be reviewed', async () => {
     const { user } = renderDialog([olena, taras]);
+    await user.click(screen.getByRole('button', { name: 'Property' }));
     await user.click(screen.getByRole('button', { name: 'Mortgage property' }));
     const review = screen.getByRole('button', { name: 'Review transaction' });
     expect(review).toBeDisabled();
@@ -361,6 +373,8 @@ describe('BankingDialog mortgages', () => {
       mortgages: [created],
     } as never);
     const { user, props } = renderDialog([olena, taras]);
+
+    await user.click(screen.getByRole('button', { name: 'Property' }));
 
     await user.click(screen.getByRole('button', { name: 'Mortgage property' }));
     await user.click(screen.getByRole('textbox', { name: 'Property name' }));
@@ -387,6 +401,7 @@ describe('BankingDialog mortgages', () => {
       undefined,
       undefined,
       undefined,
+      expect.anything(),
     );
     createTransaction.mockRestore();
   });
@@ -398,6 +413,8 @@ describe('BankingDialog mortgages', () => {
       mortgages: [],
     } as never);
     const { user, props } = renderDialog([olena, taras], { mortgages: [boardwalk] });
+
+    await user.click(screen.getByRole('button', { name: 'Property' }));
 
     await user.click(screen.getByRole('button', { name: 'Redeem mortgage' }));
     const choice = screen.getByRole('button', { name: /Boardwalk/ });
@@ -423,6 +440,7 @@ describe('BankingDialog mortgages', () => {
       undefined,
       undefined,
       undefined,
+      expect.anything(),
     );
     createTransaction.mockRestore();
   });
@@ -432,6 +450,7 @@ describe('BankingDialog mortgages', () => {
       player: taras,
       mortgages: [{ ...boardwalk, playerId: 'p2', mortgageValue: 2_000_000 }],
     });
+    await user.click(screen.getByRole('button', { name: 'Property' }));
     await user.click(screen.getByRole('button', { name: 'Redeem mortgage' }));
     await user.click(screen.getByRole('button', { name: /Boardwalk/ }));
 
@@ -467,6 +486,7 @@ describe('BankingDialog player loans', () => {
 
   it('hides the loan actions unless the rule is on', () => {
     renderDialog([olena, taras], { loans: [loan] });
+    expect(screen.queryByRole('button', { name: 'Loans' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Borrow from a player' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Repay a loan' })).toBeNull();
   });
@@ -477,12 +497,13 @@ describe('BankingDialog player loans', () => {
       .mockResolvedValue({ paymentRequests: [], players: [] } as never);
     const { user, props } = renderDialog([olena, taras], { rules });
 
+    await user.click(screen.getByRole('button', { name: 'Loans' }));
+
     await user.click(screen.getByRole('button', { name: 'Borrow from a player' }));
     await user.click(screen.getByRole('button', { name: 'Whole units' }));
     await press(user, '2', '5', '0');
-    await user.click(screen.getByRole('button', { name: 'Review transaction' }));
     expect(screen.getByText(/Taras must accept it/)).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'Confirm transaction' }));
+    await user.click(screen.getByRole('button', { name: primaryAction }));
 
     expect(createTransaction).toHaveBeenCalledWith(
       'g1',
@@ -500,6 +521,8 @@ describe('BankingDialog player loans', () => {
       loans: [],
     } as never);
     const { user, props } = renderDialog([olena, taras], { rules, loans: [loan] });
+
+    await user.click(screen.getByRole('button', { name: 'Loans' }));
 
     await user.click(screen.getByRole('button', { name: 'Repay a loan' }));
     await user.click(screen.getByRole('button', { name: /Taras/ }));
@@ -528,6 +551,7 @@ describe('BankingDialog player loans', () => {
       undefined,
       undefined,
       undefined,
+      expect.anything(),
     );
     createTransaction.mockRestore();
   });
@@ -551,6 +575,7 @@ describe('BankingDialog bank loans', () => {
   };
 
   async function borrow250(user: ReturnType<typeof userEvent.setup>) {
+    await user.click(screen.getByRole('button', { name: 'Loans' }));
     await user.click(screen.getByRole('button', { name: 'Borrow from the bank' }));
     await user.click(screen.getByRole('button', { name: 'Whole units' }));
     await press(user, '2', '5', '0');
@@ -589,12 +614,14 @@ describe('BankingDialog bank loans', () => {
       [],
       undefined,
       undefined,
+      expect.anything(),
     );
     createTransaction.mockRestore();
   });
 
   it('refuses more than the bank lends', async () => {
     const { user } = renderDialog([olena, taras], { rules, settings });
+    await user.click(screen.getByRole('button', { name: 'Loans' }));
     await user.click(screen.getByRole('button', { name: 'Borrow from the bank' }));
     await user.click(screen.getByRole('button', { name: 'Whole units' }));
     expect(screen.getByText(/You can borrow up to .*1.000.* from the bank/)).toBeInTheDocument();
@@ -605,6 +632,7 @@ describe('BankingDialog bank loans', () => {
 
   it('blocks borrowing while a bank loan is still active', async () => {
     const { user } = renderDialog([olena, taras], { rules, settings, loans: [bankLoan] });
+    await user.click(screen.getByRole('button', { name: 'Loans' }));
     await user.click(screen.getByRole('button', { name: 'Borrow from the bank' }));
     await user.click(screen.getByRole('button', { name: 'Whole units' }));
     expect(screen.getByText(/already have a bank loan/)).toBeInTheDocument();
@@ -684,6 +712,8 @@ describe('BankingDialog bank loans', () => {
     } as never);
     const { user, props } = renderDialog([olena, taras], { rules, settings, loans: [bankLoan] });
 
+    await user.click(screen.getByRole('button', { name: 'Loans' }));
+
     await user.click(screen.getByRole('button', { name: 'Repay a loan' }));
     await user.click(screen.getByRole('button', { name: /Bank · .*400.* still owed · round 2/ }));
     expect(screen.queryByRole('textbox', { name: 'Amount' })).toBeNull();
@@ -720,6 +750,7 @@ describe('BankingDialog bank loans', () => {
       [{ playerId: 'p1', roundsLeft: 2 }],
       undefined,
       undefined,
+      expect.anything(),
     );
     createTransaction.mockRestore();
   });
@@ -787,6 +818,7 @@ describe('BankingDialog Free Parking jackpot', () => {
       undefined,
       1_000_000,
       undefined,
+      expect.anything(),
     );
     createTransaction.mockRestore();
   });
@@ -796,7 +828,6 @@ describe('BankingDialog Free Parking jackpot', () => {
     const { user } = renderDialog([olena, taras], { rules, settings });
     await user.click(screen.getByRole('button', { name: 'Pay Bank' }));
     await user.click(screen.getByRole('button', { name: /Jail fine/ }));
-    await user.click(screen.getByRole('button', { name: 'Confirm transaction' }));
     expect(createTransaction.mock.calls[0]?.[1]).toEqual({
       type: 'PLAYER_TO_BANK',
       playerId: 'p1',
@@ -817,8 +848,7 @@ describe('BankingDialog Free Parking jackpot', () => {
     await user.click(screen.getByRole('button', { name: 'Whole units' }));
     await user.click(screen.getByRole('button', { name: 'Clear' }));
     await press(user, '5');
-    await user.click(screen.getByRole('button', { name: 'Review transaction' }));
-    await user.click(screen.getByRole('button', { name: 'Confirm transaction' }));
+    await user.click(screen.getByRole('button', { name: primaryAction }));
     expect(createTransaction.mock.calls[0]?.[1]).toMatchObject({
       type: 'PLAYER_TO_BANK',
       amount: 5,
@@ -829,8 +859,9 @@ describe('BankingDialog Free Parking jackpot', () => {
   it('collects the whole pot from a confirmation that shows what is received', async () => {
     const createTransaction = mockCreate();
     const { user } = renderDialog([olena, taras], { rules, settings, jackpot: 3_000_000 });
-    expect(screen.getByText('The Free Parking pot holds $3 000 000.')).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'Collect Free Parking' }));
+    const pot = screen.getByRole('button', { name: /Collect Free Parking/ });
+    expect(pot).toHaveTextContent('$3 000 000');
+    await user.click(pot);
     expect(screen.getAllByText('$3 000 000').length).toBeGreaterThan(0);
     expect(screen.getAllByText('$8 000 000').length).toBeGreaterThan(0);
     await user.click(screen.getByRole('button', { name: 'Confirm transaction' }));
@@ -842,9 +873,9 @@ describe('BankingDialog Free Parking jackpot', () => {
     createTransaction.mockRestore();
   });
 
-  it('hides the collection when the pot is empty', () => {
+  it('disables the collection when the pot is empty', () => {
     renderDialog([olena, taras], { rules, settings, jackpot: 0 });
-    expect(screen.queryByRole('button', { name: 'Collect Free Parking' })).toBeNull();
+    expect(screen.getByRole('button', { name: /Collect Free Parking/ })).toBeDisabled();
   });
 
   it('hides the jackpot action without the rule', () => {
@@ -873,6 +904,7 @@ describe('BankingDialog auctions', () => {
   it('offers to put a property up for auction only with the rule on', async () => {
     const onStartAuction = vi.fn();
     const { user } = renderDialog([olena, taras], { rules, onStartAuction });
+    await user.click(screen.getByRole('button', { name: 'Property' }));
     await user.click(screen.getByRole('button', { name: 'Put up for auction' }));
     expect(onStartAuction).toHaveBeenCalledWith('');
   });
@@ -884,6 +916,7 @@ describe('BankingDialog auctions', () => {
 
   it('disables the action while an auction is running', () => {
     renderDialog([olena, taras], { rules, onStartAuction: vi.fn(), auction });
+    fireEvent.click(screen.getByRole('button', { name: 'Property' }));
     expect(screen.getByRole('button', { name: 'Put up for auction' })).toBeDisabled();
   });
 
@@ -935,7 +968,7 @@ describe('BankingDialog board mode', () => {
   const tileButton = (id: string) =>
     screen.queryByRole('button', { name: new RegExp(tile(id).name) });
 
-  it('buys an unowned tile from a list of free tiles and reviews price and resulting balance', async () => {
+  it('buys an unowned tile from a list of free tiles and pays the list price on the tap', async () => {
     const createTransaction = vi
       .spyOn(monopolyBankApi, 'createTransaction')
       .mockResolvedValue({ transaction: { amount: 1 }, players: [] } as never);
@@ -948,10 +981,6 @@ describe('BankingDialog board mode', () => {
     expect(tileButton('zhitna')).toBeNull();
     expect(tileButton('nagatinska')).toBeNull();
     await user.click(tileButton('ogarova')!);
-    await user.click(screen.getByRole('button', { name: 'Review transaction' }));
-    expect(screen.getByText(tile('ogarova').name)).toBeInTheDocument();
-    expect(screen.getByText('Resulting available balance')).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'Confirm transaction' }));
     expect(createTransaction).toHaveBeenCalledWith(
       'g1',
       { type: 'PROPERTY_PURCHASE', playerId: 'p1', tileId: 'ogarova' },
@@ -966,22 +995,25 @@ describe('BankingDialog board mode', () => {
       undefined,
       undefined,
       undefined,
+      expect.anything(),
     );
     createTransaction.mockRestore();
   });
 
   it('lists only own unmortgaged tiles without buildings in the group and hides the free-text name', async () => {
-    const { user } = renderDialog(
+    renderDialog(
       [olena, taras],
-      boardProps([
-        row('zhitna'),
-        row('nagatinska', { houses: 1 }),
-        row('ogarova', { mortgaged: true }),
-        row('polyanka', { ownerPlayerId: 'p2' }),
-        row('tverska'),
-      ]),
+      boardProps(
+        [
+          row('zhitna'),
+          row('nagatinska', { houses: 1 }),
+          row('ogarova', { mortgaged: true }),
+          row('polyanka', { ownerPlayerId: 'p2' }),
+          row('tverska'),
+        ],
+        { initialAction: 'MORTGAGE' },
+      ),
     );
-    await user.click(screen.getByRole('button', { name: 'Mortgage property' }));
     expect(screen.queryByRole('textbox', { name: 'Property name' })).toBeNull();
     // The brown group has a building; a mortgaged tile and a tile of another player are not offered.
     expect(tileButton('zhitna')).toBeNull();
@@ -994,11 +1026,12 @@ describe('BankingDialog board mode', () => {
     const createTransaction = vi
       .spyOn(monopolyBankApi, 'createTransaction')
       .mockResolvedValue({ transaction: { amount: 1 }, players: [] } as never);
-    const { user } = renderDialog([olena, taras], boardProps([row('zhitna')]));
-    await user.click(screen.getByRole('button', { name: 'Mortgage property' }));
+    const { user } = renderDialog(
+      [olena, taras],
+      boardProps([row('zhitna')], { initialAction: 'MORTGAGE' }),
+    );
     await user.click(tileButton('zhitna')!);
-    await user.click(screen.getByRole('button', { name: 'Review transaction' }));
-    await user.click(screen.getByRole('button', { name: 'Confirm transaction' }));
+    await user.click(screen.getByRole('button', { name: primaryAction }));
     expect(createTransaction).toHaveBeenCalledWith(
       'g1',
       { type: 'MORTGAGE', playerId: 'p1', tileId: 'zhitna' },
@@ -1007,7 +1040,7 @@ describe('BankingDialog board mode', () => {
     createTransaction.mockRestore();
   });
 
-  it('mortgages several tiles after one review, each as its own operation', async () => {
+  it('mortgages several tiles with one tap, each as its own operation', async () => {
     const createTransaction = vi.spyOn(monopolyBankApi, 'createTransaction').mockImplementation(
       async (_game, request) =>
         ({
@@ -1017,16 +1050,13 @@ describe('BankingDialog board mode', () => {
     );
     const { user, props } = renderDialog(
       [olena, taras],
-      boardProps([row('zhitna'), row('nagatinska'), row('tverska')]),
+      boardProps([row('zhitna'), row('nagatinska'), row('tverska')], {
+        initialAction: 'MORTGAGE',
+      }),
     );
-    await user.click(screen.getByRole('button', { name: 'Mortgage property' }));
     await user.click(tileButton('zhitna')!);
     await user.click(tileButton('tverska')!);
-    await user.click(screen.getByRole('button', { name: 'Review transaction' }));
-    expect(screen.getByText(tile('zhitna').name)).toBeInTheDocument();
-    expect(screen.getByText(tile('tverska').name)).toBeInTheDocument();
-    expect(screen.getByText(/recorded as its own operation \(2 in total\)/)).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'Confirm transaction' }));
+    await user.click(screen.getByRole('button', { name: primaryAction }));
     expect(createTransaction.mock.calls.map((call) => call[1])).toEqual([
       { type: 'MORTGAGE', playerId: 'p1', tileId: 'zhitna' },
       { type: 'MORTGAGE', playerId: 'p1', tileId: 'tverska' },
@@ -1044,17 +1074,17 @@ describe('BankingDialog board mode', () => {
       .mockRejectedValueOnce(new Error('offline'));
     const { user, props } = renderDialog(
       [olena, taras],
-      boardProps([row('zhitna'), row('nagatinska'), row('tverska')]),
+      boardProps([row('zhitna'), row('nagatinska'), row('tverska')], {
+        initialAction: 'MORTGAGE',
+      }),
     );
-    await user.click(screen.getByRole('button', { name: 'Mortgage property' }));
     await user.click(tileButton('zhitna')!);
     await user.click(tileButton('tverska')!);
-    await user.click(screen.getByRole('button', { name: 'Review transaction' }));
-    await user.click(screen.getByRole('button', { name: 'Confirm transaction' }));
+    await user.click(screen.getByRole('button', { name: primaryAction }));
     expect(props.onCompleted).not.toHaveBeenCalled();
-    expect(screen.queryByText(/recorded as its own operation/)).toBeNull();
-    expect(screen.queryByText(tile('zhitna').name)).toBeNull();
-    expect(screen.getByText(tile('tverska').name)).toBeInTheDocument();
+    // Only what failed stays selected.
+    expect(tileButton('zhitna')).not.toHaveAttribute('aria-pressed', 'true');
+    expect(tileButton('tverska')).toHaveAttribute('aria-pressed', 'true');
     createTransaction.mockRestore();
   });
 
@@ -1075,13 +1105,12 @@ describe('BankingDialog board mode', () => {
       [olena, taras],
       boardProps([row('zhitna', { mortgaged: true }), row('tverska', { mortgaged: true })], {
         mortgages: [mortgageOf('m1', 'zhitna'), mortgageOf('m2', 'tverska')],
+        initialAction: 'MORTGAGE_REDEMPTION',
       }),
     );
-    await user.click(screen.getByRole('button', { name: 'Redeem mortgage' }));
     await user.click(tileButton('zhitna')!);
     await user.click(tileButton('tverska')!);
-    await user.click(screen.getByRole('button', { name: 'Review transaction' }));
-    await user.click(screen.getByRole('button', { name: 'Confirm transaction' }));
+    await user.click(screen.getByRole('button', { name: primaryAction }));
     expect(createTransaction.mock.calls.map((call) => call[1])).toEqual([
       { type: 'MORTGAGE_REDEMPTION', playerId: 'p1', mortgageId: 'm1' },
       { type: 'MORTGAGE_REDEMPTION', playerId: 'p1', mortgageId: 'm2' },
@@ -1104,12 +1133,13 @@ describe('BankingDialog board mode', () => {
     };
     const { user } = renderDialog(
       [olena, taras],
-      boardProps([row('zhitna', { mortgaged: true })], { mortgages: [mortgage] }),
+      boardProps([row('zhitna', { mortgaged: true })], {
+        mortgages: [mortgage],
+        initialAction: 'MORTGAGE_REDEMPTION',
+      }),
     );
-    await user.click(screen.getByRole('button', { name: 'Redeem mortgage' }));
     await user.click(tileButton('zhitna')!);
-    await user.click(screen.getByRole('button', { name: 'Review transaction' }));
-    await user.click(screen.getByRole('button', { name: 'Confirm transaction' }));
+    await user.click(screen.getByRole('button', { name: primaryAction }));
     expect(createTransaction).toHaveBeenCalledWith(
       'g1',
       { type: 'MORTGAGE_REDEMPTION', playerId: 'p1', mortgageId: 'm1' },
@@ -1118,7 +1148,7 @@ describe('BankingDialog board mode', () => {
     createTransaction.mockRestore();
   });
 
-  it('previews street rent read-only and offers no mortgaged or own tiles', async () => {
+  it('lists rent with its owner and offers no mortgaged or own tiles', async () => {
     const { user } = renderDialog(
       [olena, taras],
       boardProps([
@@ -1130,10 +1160,8 @@ describe('BankingDialog board mode', () => {
     await user.click(screen.getByRole('button', { name: 'Pay rent' }));
     expect(tileButton('nagatinska')).toBeNull();
     expect(tileButton('ogarova')).toBeNull();
-    await user.click(tileButton('zhitna')!);
+    expect(tileButton('zhitna')).toHaveTextContent('Taras');
     expect(screen.queryByRole('textbox', { name: 'Amount' })).toBeNull();
-    expect(screen.getByText('Rent to pay')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Review transaction' })).toBeEnabled();
   });
 
   it('asks for the dice total on a utility and sends it with the rent payment', async () => {
@@ -1146,15 +1174,8 @@ describe('BankingDialog board mode', () => {
     );
     await user.click(screen.getByRole('button', { name: 'Pay rent' }));
     await user.click(tileButton('power_plant')!);
-    const dice = () => screen.getByRole('textbox', { name: 'Dice total (2-12)' });
-    expect(screen.getByRole('button', { name: 'Review transaction' })).toBeDisabled();
-    await user.type(dice(), '13');
-    expect(screen.getByText('Enter the dice total, a number from 2 to 12.')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Review transaction' })).toBeDisabled();
-    await user.clear(dice());
-    await user.type(dice(), '7');
-    await user.click(screen.getByRole('button', { name: 'Review transaction' }));
-    await user.click(screen.getByRole('button', { name: 'Confirm transaction' }));
+    expect(createTransaction).not.toHaveBeenCalled();
+    await user.click(screen.getByRole('button', { name: '7' }));
     expect(createTransaction).toHaveBeenCalledWith(
       'g1',
       { type: 'PAY_RENT', payerPlayerId: 'p1', tileId: 'power_plant', diceSum: 7 },
@@ -1169,7 +1190,7 @@ describe('BankingDialog board mode', () => {
       boardProps([], { initialAction: 'PROPERTY_PURCHASE', initialTileId: 'zhitna' }),
     );
     expect(tileButton('zhitna')).toHaveAttribute('aria-pressed', 'true');
-    expect(screen.getByRole('button', { name: 'Review transaction' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: primaryAction })).toBeEnabled();
   });
 
   describe('building a colour group', () => {
@@ -1183,26 +1204,27 @@ describe('BankingDialog board mode', () => {
 
     it('steps every street of the group, shows the live total and sends one request', async () => {
       const createTransaction = created();
-      const { user } = renderDialog([olena, taras], boardProps(brown));
-      await user.click(screen.getByRole('button', { name: 'Build a house' }));
-      const review = screen.getByRole('button', { name: 'Review transaction' });
-      expect(review).toBeDisabled();
+      const { user } = renderDialog(
+        [olena, taras],
+        boardProps(brown, { initialAction: 'PROPERTY_BUILD' }),
+      );
+      const record = screen.getByRole('button', { name: primaryAction });
+      expect(record).toBeDisabled();
       expect(screen.getByText('Change at least one street to continue.')).toBeInTheDocument();
 
       await user.click(add(tile('zhitna').name));
       // One street ahead of the other is still even (a difference of one).
-      expect(review).toBeEnabled();
+      expect(record).toBeEnabled();
       await user.click(add(tile('zhitna').name));
-      expect(review).toBeDisabled();
+      expect(record).toBeDisabled();
       expect(
         screen.getByText('Streets of a group may differ by at most one building.'),
       ).toBeInTheDocument();
       await user.click(add(tile('nagatinska').name));
-      expect(review).toBeEnabled();
+      expect(record).toBeEnabled();
       expect(screen.getByText('Buildings').nextSibling).toHaveTextContent('3');
 
-      await user.click(review);
-      await user.click(screen.getByRole('button', { name: 'Confirm transaction' }));
+      await user.click(record);
       expect(createTransaction).toHaveBeenCalledWith(
         'g1',
         { type: 'PROPERTY_BUILD', playerId: 'p1', targets: { zhitna: 2, nagatinska: 1 } },
@@ -1214,11 +1236,12 @@ describe('BankingDialog board mode', () => {
 
     it('adds one building to the whole group at once', async () => {
       const createTransaction = created();
-      const { user } = renderDialog([olena, taras], boardProps(brown));
-      await user.click(screen.getByRole('button', { name: 'Build a house' }));
+      const { user } = renderDialog(
+        [olena, taras],
+        boardProps(brown, { initialAction: 'PROPERTY_BUILD' }),
+      );
       await user.click(screen.getByRole('button', { name: '+1 for the whole group' }));
-      await user.click(screen.getByRole('button', { name: 'Review transaction' }));
-      await user.click(screen.getByRole('button', { name: 'Confirm transaction' }));
+      await user.click(screen.getByRole('button', { name: primaryAction }));
       expect(createTransaction).toHaveBeenCalledWith(
         'g1',
         { type: 'PROPERTY_BUILD', playerId: 'p1', targets: { zhitna: 1, nagatinska: 1 } },
@@ -1227,25 +1250,52 @@ describe('BankingDialog board mode', () => {
       createTransaction.mockRestore();
     });
 
-    it('offers only selling once every street has a hotel', () => {
-      renderDialog(
+    it('builds on the whole group from the street that was opened', async () => {
+      const createTransaction = created();
+      const { user } = renderDialog([olena, taras], boardProps(brown));
+      await user.click(screen.getByRole('button', { name: 'Property' }));
+      await user.click(screen.getByRole('button', { name: new RegExp(tile('zhitna').name) }));
+      await user.click(screen.getByRole('button', { name: /every street of the group/ }));
+      expect(createTransaction).toHaveBeenCalledExactlyOnceWith(
+        'g1',
+        { type: 'PROPERTY_BUILD', playerId: 'p1', targets: { zhitna: 1, nagatinska: 1 } },
+        expect.any(String),
+      );
+      createTransaction.mockRestore();
+    });
+
+    it('goes back from a street to the list and then to the wallet', async () => {
+      const { user } = renderDialog([olena, taras], boardProps(brown));
+      await user.click(screen.getByRole('button', { name: 'Property' }));
+      await user.click(screen.getByRole('button', { name: new RegExp(tile('zhitna').name) }));
+      await user.click(screen.getByRole('button', { name: 'Back' }));
+      expect(
+        screen.getByRole('button', { name: new RegExp(tile('nagatinska').name) }),
+      ).toBeInTheDocument();
+      await user.click(screen.getByRole('button', { name: 'Back' }));
+      expect(screen.getByRole('button', { name: 'Pay rent' })).toBeInTheDocument();
+    });
+
+    it('offers only selling once every street has a hotel', async () => {
+      const { user } = renderDialog(
         [olena, taras],
         boardProps([row('zhitna', { houses: 5 }), row('nagatinska', { houses: 5 })]),
       );
+      await user.click(screen.getByRole('button', { name: 'Property' }));
+      await user.click(screen.getByRole('button', { name: new RegExp(tile('zhitna').name) }));
       // Everything is built up: nothing to build, so the action is not offered.
-      expect(screen.queryByRole('button', { name: 'Build a house' })).toBeNull();
-      expect(screen.getByRole('button', { name: 'Sell a building' })).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: /^Build a house/ })).toBeNull();
+      expect(screen.getByRole('button', { name: /^Sell a building/ })).toBeInTheDocument();
     });
 
     it('shows the cash shortfall and keeps the button disabled', async () => {
       const poor = player('p1', 'Olena', houseCost - 1);
       const { user } = renderDialog([poor, taras], {
         player: poor,
-        ...boardProps(brown),
+        ...boardProps(brown, { initialAction: 'PROPERTY_BUILD' }),
       });
-      await user.click(screen.getByRole('button', { name: 'Build a house' }));
       await user.click(add(tile('zhitna').name));
-      expect(screen.getByRole('button', { name: 'Review transaction' })).toBeDisabled();
+      expect(screen.getByRole('button', { name: primaryAction })).toBeDisabled();
       expect(screen.getByText(/Insufficient funds/)).toBeInTheDocument();
     });
 
@@ -1255,10 +1305,9 @@ describe('BankingDialog board mode', () => {
         [olena, taras],
         boardProps(brown, { initialAction: 'PROPERTY_BUILD', initialTileId: 'zhitna' }),
       );
-      const review = screen.getByRole('button', { name: 'Review transaction' });
-      expect(review).toBeEnabled();
-      await user.click(review);
-      await user.click(screen.getByRole('button', { name: 'Confirm transaction' }));
+      const record = screen.getByRole('button', { name: primaryAction });
+      expect(record).toBeEnabled();
+      await user.click(record);
       expect(createTransaction).toHaveBeenCalledWith(
         'g1',
         { type: 'PROPERTY_BUILD', playerId: 'p1', targets: { zhitna: 1 } },
@@ -1271,12 +1320,12 @@ describe('BankingDialog board mode', () => {
       const createTransaction = created();
       const { user } = renderDialog(
         [olena, taras],
-        boardProps([row('zhitna', { houses: 2 }), row('nagatinska', { houses: 2 })]),
+        boardProps([row('zhitna', { houses: 2 }), row('nagatinska', { houses: 2 })], {
+          initialAction: 'PROPERTY_SELL_BUILDING',
+        }),
       );
-      await user.click(screen.getByRole('button', { name: 'Sell a building' }));
       await user.click(screen.getByRole('button', { name: '−1 for the whole group' }));
-      await user.click(screen.getByRole('button', { name: 'Review transaction' }));
-      await user.click(screen.getByRole('button', { name: 'Confirm transaction' }));
+      await user.click(screen.getByRole('button', { name: primaryAction }));
       expect(createTransaction).toHaveBeenCalledWith(
         'g1',
         {
@@ -1294,6 +1343,7 @@ describe('BankingDialog board mode', () => {
     const { user } = renderDialog([olena, taras]);
     expect(screen.queryByRole('button', { name: 'Buy property' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Pay rent' })).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Property' }));
     await user.click(screen.getByRole('button', { name: 'Mortgage property' }));
     expect(screen.getByRole('textbox', { name: 'Property name' })).toBeInTheDocument();
   });
@@ -1312,7 +1362,7 @@ describe('BankingDialog bank payments to a player', () => {
     await press(user, '4');
     expect(screen.getByText('= $4 000 000')).toBeInTheDocument();
     expect(screen.queryByText(limitMessage)).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Review transaction' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: primaryAction })).toBeEnabled();
   });
 
   it('refuses 4 000 001 with the limit and keeps the review button disabled', async () => {
@@ -1322,7 +1372,7 @@ describe('BankingDialog bank payments to a player', () => {
     await press(user, '4', '0', '0', '0', '0', '0', '1');
     expect(screen.getByText('= $4 000 001')).toBeInTheDocument();
     expect(screen.getByText(limitMessage)).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Review transaction' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: primaryAction })).toBeDisabled();
   });
 
   it('clears the warning when the amount comes back under the limit', async () => {
@@ -1333,7 +1383,7 @@ describe('BankingDialog bank payments to a player', () => {
     await user.click(screen.getByRole('button', { name: 'Backspace' }));
     await press(user, '3');
     expect(screen.queryByText(limitMessage)).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Review transaction' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: primaryAction })).toBeEnabled();
   });
 
   it('does not apply the limit to a payment to the bank or to another player', async () => {
@@ -1342,6 +1392,6 @@ describe('BankingDialog bank payments to a player', () => {
     await user.click(screen.getByRole('button', { name: 'Millions' }));
     await press(user, '5');
     expect(screen.queryByText(limitMessage)).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Review transaction' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: primaryAction })).toBeEnabled();
   });
 });

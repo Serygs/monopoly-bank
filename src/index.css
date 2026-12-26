@@ -112,3 +112,4 @@ body {
   color: var(--mb-color-text-on-inverse);
   background: var(--mb-color-accent);
 }
+@custom-variant short-screen (@media (max-height: 46rem));

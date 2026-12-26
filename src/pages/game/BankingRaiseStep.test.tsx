@@ -138,15 +138,15 @@ const amountShown = () =>
 afterEach(() => vi.restoreAllMocks());
 
 describe('Finding funds for a payment', () => {
-  it('replaces the disabled review with a way to find the money, only while short', async () => {
+  it('replaces the disabled payment with a way to find the money, only while short', async () => {
     const { user } = setup(100_000, [row('riga_rail')]);
     await user.click(button('Pay Bank'));
     await user.click(button('Whole units'));
     const amount = screen.getByRole('textbox', { name: 'Amount' });
     await user.type(amount, '100000');
-    expect(button('Review transaction')).toBeEnabled();
+    expect(button(`Pay ${usd(100_000)}`)).toBeEnabled();
     await user.type(amount, '0');
-    expect(screen.queryByRole('button', { name: 'Review transaction' })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Pay \$/ })).toBeNull();
     expect(button('Find funds')).toBeEnabled();
     // Typing never opens the menu by itself.
     expect(screen.queryByText('Available now')).toBeNull();
@@ -219,8 +219,7 @@ describe('Finding funds for a payment', () => {
     expect(send).toHaveBeenCalledTimes(2);
     expect(onCompleted).not.toHaveBeenCalled();
 
-    await user.click(button('Review transaction'));
-    await user.click(button('Confirm transaction'));
+    await user.click(button(`Pay ${usd(payment)}`));
     expect(send.mock.calls[2]?.[1]).toEqual({
       type: 'PLAYER_TO_BANK',
       playerId: 'p1',
@@ -351,12 +350,13 @@ describe('Finding funds for a payment', () => {
   });
 
   it('does not offer the menu for building, which is a choice rather than a payment', async () => {
-    const { user } = setup(0, [row('zhitna'), row('nagatinska')]);
-    await user.click(button('Build a house'));
+    const { user } = setup(0, [row('zhitna'), row('nagatinska')], {
+      initialAction: 'PROPERTY_BUILD',
+    });
     await user.click(button('+1 for the whole group'));
     expect(screen.getByText(/Short by/)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Find funds' })).toBeNull();
-    expect(button('Review transaction')).toBeDisabled();
+    expect(screen.getByRole('button', { name: /^Pay/ })).toBeDisabled();
   });
 });
 
@@ -415,7 +415,7 @@ describe('Borrowing from the bank while finding funds', () => {
     });
     expect(onFinished).toHaveBeenCalledWith('BANK_LOAN');
     expect(amountShown()).toBe('600');
-    expect(button('Review transaction')).toBeEnabled();
+    expect(button(`Pay ${usd(600)}`)).toBeEnabled();
   });
 
   it('limits the filled-in amount to what the bank lends', async () => {

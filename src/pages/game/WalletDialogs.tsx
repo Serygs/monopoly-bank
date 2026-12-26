@@ -1,6 +1,8 @@
 import type { ComponentProps } from 'react';
-import type { Player } from '../../../shared/types/monopoly';
+import { reversibleTransaction } from '../../../shared/domain/reversal';
+import type { Player, Transaction } from '../../../shared/types/monopoly';
 import { monopolyBankApi } from '../../api/monopoly-bank-api';
+import { apiErrorMessage } from '../../i18n/api-errors';
 import { useFeedback } from '../../components/ui';
 import { useLanguage } from '../../i18n/language-context';
 import type { TranslationKey } from '../../i18n/translations';
@@ -30,8 +32,27 @@ function useWalletCompletion(ctx: GameContext) {
   const notify = useFeedback();
   const { preferences, setDetails, dialogs } = ctx;
   const closeWallet = () => dialogs.wallet.setSelectedPlayer(null);
+  /** Records the reversal of the operation just made; the toast's button is the decision. */
+  const undo = (transaction: Transaction) => {
+    void monopolyBankApi
+      .createTransaction(
+        ctx.gameId,
+        { type: 'REVERSAL', transactionId: transaction.id },
+        crypto.randomUUID(),
+      )
+      .then((result) => {
+        if ('paymentRequests' in result) return;
+        setDetails((current) =>
+          current === null ? current : applyBankingResponse(current, result),
+        );
+        notify({ tone: 'success', message: t('operationUndone') });
+      })
+      .catch((error: unknown) =>
+        notify({ tone: 'error', message: apiErrorMessage(error, t, 'unableRecordTransaction') }),
+      );
+  };
   const completed = (
-    ...[players, action, amount, mortgages, loans, cooldowns, jackpot, changed]: Completed
+    ...[players, action, amount, mortgages, loans, cooldowns, jackpot, changed, recorded]: Completed
   ) => {
     playPaymentFeedback(preferences.sound);
     vibrate(35, preferences.vibration);
@@ -56,8 +77,15 @@ function useWalletCompletion(ctx: GameContext) {
             );
       return { ...applied, recentAmounts: recent };
     });
-    closeWallet();
-    notify({ tone: 'success', message: t(completionMessage[action] ?? 'paymentSent') });
+    // Several operations are undone one by one from the history, so only a single one is offered.
+    const single = recorded?.length === 1 ? recorded[0] : undefined;
+    notify({
+      tone: 'success',
+      message: t(completionMessage[action] ?? 'paymentSent'),
+      ...(single !== undefined && reversibleTransaction(single)
+        ? { action: { label: t('undo'), onSelect: () => undo(single) } }
+        : {}),
+    });
   };
   const raised: BankingProps['onFundsRaised'] = (response) =>
     setDetails((current) => (current === null ? current : applyBankingResponse(current, response)));
